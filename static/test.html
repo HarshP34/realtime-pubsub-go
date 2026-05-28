@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Slack WS Test</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/2.4.0/socket.io.min.js"></script>
+  <style>
+    body { font-family: monospace; padding: 20px; max-width: 640px; }
+    input, button { margin: 4px; padding: 6px 10px; }
+    hr { margin: 12px 0; border: none; border-top: 1px solid #ddd; }
+    #log { margin-top: 16px; border: 1px solid #ccc; padding: 10px; height: 300px; overflow-y: auto; }
+    .error  { color: red; }
+    .info   { color: gray; }
+    .msg    { color: black; }
+    .success{ color: green; }
+  </style>
+</head>
+<body>
+  <h3>Slack WS Test</h3>
+
+  <b>1. Setup (HTTP)</b>
+  <div>
+    <input id="setupUserID" placeholder="userID" value="u1" />
+    <input id="setupUsername" placeholder="username" value="User One" />
+    <button onclick="createUser()">Create User</button>
+  </div>
+  <div>
+    <input id="setupRoomID" placeholder="roomID" value="room:general:2" />
+    <input id="setupRoomName" placeholder="room name" value="General" />
+    <button onclick="createRoom()">Create Room</button>
+  </div>
+  <div>
+    <input id="memberRoomID" placeholder="roomID" value="room:general:2" />
+    <input id="memberUserID" placeholder="userID" value="u1" />
+    <button onclick="addMember()">Add Member to Room</button>
+  </div>
+
+  <hr>
+
+  <b>2. Socket</b>
+  <div>
+    <input id="userID" placeholder="userID" value="u1" />
+    <button onclick="connect()">Connect</button>
+    <button onclick="disconnect()">Disconnect</button>
+  </div>
+  <div>
+    <input id="roomID" placeholder="roomID" value="room:general:2" />
+    <button onclick="joinRoom()">Join Room</button>
+    <button onclick="leaveRoom()">Leave Room</button>
+  </div>
+  <div>
+    <input id="text" placeholder="message text" style="width:280px" />
+    <button onclick="sendMessage()">Send Message</button>
+  </div>
+
+  <div id="log"></div>
+
+  <script>
+    let socket = null;
+
+    function log(text, cls = "info") {
+      const div = document.getElementById("log");
+      const line = document.createElement("div");
+      line.className = cls;
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+      div.appendChild(line);
+      div.scrollTop = div.scrollHeight;
+    }
+
+    async function createUser() {
+      const id = document.getElementById("setupUserID").value;
+      const username = document.getElementById("setupUsername").value;
+      const res = await fetch("http://localhost:7001/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, username, email: id + "@test.com" }),
+      });
+      const data = await res.json();
+      log(`createUser ${id}: ${JSON.stringify(data)}`, res.ok ? "success" : "error");
+    }
+
+    async function createRoom() {
+      const id = document.getElementById("setupRoomID").value;
+      const name = document.getElementById("setupRoomName").value;
+      const res = await fetch("http://localhost:7001/rooms", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, name }),
+      });
+      const data = await res.json();
+      log(`createRoom ${id}: ${JSON.stringify(data)}`, res.ok ? "success" : "error");
+    }
+
+    async function addMember() {
+      const roomID = document.getElementById("memberRoomID").value;
+      const userID = document.getElementById("memberUserID").value;
+      const res = await fetch(`http://localhost:7001/rooms/${encodeURIComponent(roomID)}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userID }),
+      });
+      const data = await res.json();
+      log(`addMember ${userID} → ${roomID}: ${JSON.stringify(data)}`, res.ok ? "success" : "error");
+    }
+
+    function connect() {
+      if (socket) socket.disconnect();
+      const userID = document.getElementById("userID").value;
+      socket = io("http://localhost:7001", { query: { userID } });
+
+      socket.on("connect",       ()     => log(`connected as ${userID} (${socket.id})`, "success"));
+      socket.on("disconnect",    (r)    => log(`disconnected: ${r}`, "info"));
+      socket.on("connect_error", (err)  => log(`connect_error: ${err.message}`, "error"));
+      socket.on("room_error",    (msg)  => log(`room_error: ${msg}`, "error"));
+      socket.on("message",       (msg)  => log(`message: ${JSON.stringify(msg)}`, "msg"));
+      socket.on("user_joined",   (uid)  => log(`user_joined: ${uid}`, "info"));
+      socket.on("user_left",     (uid)  => log(`user_left: ${uid}`, "info"));
+      socket.on("room_members",  (data) => log(`room_members: ${JSON.stringify(data)}`, "info"));
+    }
+
+    function disconnect() { if (socket) socket.disconnect(); }
+
+    function joinRoom() {
+      if (!socket) return log("not connected", "error");
+      socket.emit("join", document.getElementById("roomID").value);
+    }
+
+    function leaveRoom() {
+      if (!socket) return log("not connected", "error");
+      socket.emit("leave", document.getElementById("roomID").value);
+    }
+
+    function sendMessage() {
+      if (!socket) return log("not connected", "error");
+      socket.emit("message", {
+        roomID: document.getElementById("roomID").value,
+        text:   document.getElementById("text").value,
+      });
+    }
+  </script>
+</body>
+</html>
